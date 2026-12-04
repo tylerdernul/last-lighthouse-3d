@@ -1,0 +1,16 @@
+﻿<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Последний маяк 3D</title>
+<link rel="stylesheet" href="style.css">
+<main>
+<header><div><h1>Последний маяк <em>3D</em></h1><p id="stage">Оборона побережья</p></div><div><button id="sound" aria-pressed="false">Музыка выкл.</button> <button id="pause" disabled>Пауза</button></div></header>
+<div class="hud"><label>Герой <progress id="hp" value="100" max="100"></progress></label><label>Маяк <progress id="beacon" value="100" max="100"></progress></label><strong id="gun">Револьвер</strong></div>
+<section><canvas id="world" width="1000" height="600" aria-label="Трёхмерная арена"></canvas><div id="overlay"><article><h2 id="title"></h2><p id="detail"></p><div id="actions"></div></article></div></section>
+<footer>WASD / стрелки — движение · Пробел — рывок · E — подобрать оружие · Esc — пауза · Стрельба автоматическая</footer>
+<div class="touch"><button data-key="ArrowLeft">←</button><button data-key="ArrowUp">↑</button><button data-key="ArrowDown">↓</button><button data-key="ArrowRight">→</button><button data-key="Space">Рывок</button><button id="pickup">Поднять</button></div>
+<div id="hint" role="status"></div>
+</main>
+<script src="game.js"></script>
+</html>
