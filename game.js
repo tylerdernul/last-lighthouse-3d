@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const $ = id => document.getElementById(id);
 const canvas = $('world');
@@ -6,9 +6,9 @@ const ctx = canvas.getContext('2d');
 const keys = new Set();
 const origin = {x: 0, z: 0};
 const arenas = [
-  {name:'Туманный причал', sky:'#142735', floor:'#304e50', grid:'#466767', waves:[9,13]},
-  {name:'Топь', sky:'#1b2b29', floor:'#364e35', grid:'#526943', waves:[14,17]},
-  {name:'Ледяная крепость', sky:'#252741', floor:'#414762', grid:'#5a6485', waves:[17,20]}
+  {name:'Туманный причал', sky:'#142735', floor:'#304e50', grid:'#466767', waves:[8,10,12,15]},
+  {name:'Топь', sky:'#1b2b29', floor:'#364e35', grid:'#526943', waves:[13,15,17,20]},
+  {name:'Ледяная крепость', sky:'#252741', floor:'#414762', grid:'#5a6485', waves:[17,19,22,24]}
 ];
 const guns = {
   'Револьвер': {damage:32, delay:.52, range:13, count:1, color:'#ffe0a1', note:'точный одиночный выстрел'},
@@ -23,12 +23,25 @@ const monsters = {
   gnome: {hp:64,speed:2.8,r:.62,damage:9,color:'#ed9164'},
   boss: {hp:720,speed:2.5,r:1.55,damage:14,color:'#c65285'}
 };
-const upgradeOptions = [
-  ['Крупный калибр','Урон всего оружия +20%', () => state.power *= 1.2],
-  ['Быстрые руки','Интервал между выстрелами −15%', () => state.reload *= .85],
-  ['Лёгкие ботинки','Скорость +12%', () => state.speed *= 1.12],
-  ['Запас деталей','Маяк восстанавливает до 35 здоровья', () => state.light = Math.min(100,state.light+35)]
-];
+const rarities = {
+  common: {label:'Обычное', color:'#b6c8c0', power:1},
+  rare: {label:'Редкое', color:'#79c6ff', power:1.2},
+  epic: {label:'Эпическое', color:'#dc9bff', power:1.45}
+};
+const upgradeOptions = {
+  common: [
+    ['Запас деталей','Восстанавливает маяку до 32 здоровья', () => state.light = Math.min(100,state.light+32)],
+    ['Полевой набор','Восстанавливает герою до 38 здоровья', () => state.player.hp = Math.min(100,state.player.hp+38)]
+  ],
+  rare: [
+    ['Быстрые руки','Интервал между выстрелами −11%', () => state.reload *= .89],
+    ['Лёгкие ботинки','Скорость движения +10%', () => state.speed *= 1.1]
+  ],
+  epic: [
+    ['Крупный калибр','Урон всего оружия +16%', () => state.power *= 1.16],
+    ['Дальний дозор','Радиус атаки +2, урон +8%', () => { state.range += 2; state.power *= 1.08; }]
+  ]
+};
 let state, mode, previous = 0;
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 
@@ -39,10 +52,11 @@ function screen(next,title='',detail='',buttons=[]) {
   $('pause').textContent = next === 'pause' ? 'Продолжить' : 'Пауза';
   $('title').textContent = title;
   $('detail').textContent = detail;
-  $('actions').replaceChildren(...buttons.map(([label,action]) => {
+  $('actions').replaceChildren(...buttons.map(([label,action,rarity]) => {
     const button = document.createElement('button');
     button.textContent = label;
     button.onclick = action;
+    if (rarity) button.dataset.rarity = rarity;
     return button;
   }));
   if (next === 'play') document.activeElement?.blur();
@@ -54,7 +68,7 @@ function screen(next,title='',detail='',buttons=[]) {
 
 function reset(level = 0) {
   state = {level, wave:0, player:{x:0,z:4,hp:100}, light:100, enemies:[], drops:[], bolts:[],
-    left:0, spawnIn:0, cooldown:0, dash:0, immune:0, gun:'Револьвер', power:1, reload:1, speed:6.4, kills:0, clock:0};
+    left:0, spawnIn:0, cooldown:0, dash:0, immune:0, gun:'Револьвер', rarity:'common', range:0, power:1, reload:1, speed:6.4, kills:0, clock:0};
 }
 
 function home() {
@@ -83,7 +97,7 @@ function nextWave() {
   state.wave++;
   state.left = arenas[state.level].waves[state.wave-1];
   state.spawnIn = .65;
-  if (state.level === 2 && state.wave === 2) spawn('boss');
+  if (state.level === arenas.length - 1 && state.wave === arenas[state.level].waves.length) spawn('boss');
   tone(587,.36,.065);
   screen('play');
 }
@@ -113,17 +127,18 @@ function pickup() {
   if (index === -1) return;
   const [drop] = state.drops.splice(index,1);
   state.gun = drop.gun;
+  state.rarity = drop.rarity;
   tone(784,.18,.065);
 }
 
 function shoot() {
   const gun = guns[state.gun];
-  const targets = state.enemies.filter(enemy => distance(enemy,state.player)<gun.range);
+  const targets = state.enemies.filter(enemy => distance(enemy,state.player)<gun.range+state.range);
   targets.sort((a,b) => distance(a,state.player)-distance(b,state.player));
   if (!targets.length) return;
   state.cooldown = gun.delay*state.reload;
   for (const target of targets.slice(0,gun.count)) {
-    target.hp -= gun.damage*state.power;
+    target.hp -= gun.damage*state.power*rarities[state.rarity].power;
     state.bolts.push({from:{...state.player},to:{...target},life:.12,color:gun.color});
   }
   tone(state.gun==='Дробовик'?88:124,.065,.028,'triangle');
@@ -161,18 +176,18 @@ function updateEnemy(enemy,dt) {
 }
 
 function completeWave() {
-  if (state.level === 2 && state.wave === 2) {
+  if (state.level === arenas.length - 1 && state.wave === arenas[state.level].waves.length) {
     screen('win','Рассвет над побережьем','Хозяин тумана повержен. Врагов побеждено: '+state.kills+'.',
       [['Новая кампания',() => start(0)],['В меню',home]]);
     return;
   }
-  const advance = state.wave === 2;
-  const offset = (state.level + state.wave - 1) % upgradeOptions.length;
-  const choices = Array.from({length:3},(_,i) => upgradeOptions[(offset+i)%upgradeOptions.length]);
+  const advance = state.wave === arenas[state.level].waves.length;
+  const offset = state.level + state.wave - 1;
+  const choices = Object.entries(upgradeOptions).map(([rarity, options]) => [rarity, ...options[offset % options.length]]);
   state.player.hp = Math.min(100,state.player.hp+25);
   screen('upgrade',advance?'Арена защищена':'Волна отбита',
     (advance ? 'Дальше — '+arenas[state.level+1].name+'. Маяк на новой арене будет цел. ' : '')+
-    'Восстановлено до 25 здоровья. Выбери улучшение.',choices.map(([label,note,apply]) => [label+' · '+note,() => {
+    'Восстановлено до 25 здоровья. Выбери улучшение.',choices.map(([rarity,label,note,apply]) => [rarities[rarity].label+' · '+label+' — '+note,() => {
       apply();
       if (advance) {
         state.level++;
@@ -183,7 +198,7 @@ function completeWave() {
         state.bolts=[];
       }
       nextWave();
-    }]));
+    },rarity]));
 }
 
 function update(dt) {
@@ -214,7 +229,9 @@ function update(dt) {
     if (enemy.hp>0) return true;
     state.kills++;
     if (state.kills%4===0) {
-      state.drops.push({x:enemy.x,z:enemy.z,gun:drops[(state.kills/4-1)%drops.length]});
+      const roll = Math.random();
+      const rarity = roll < .14 ? 'epic' : roll < .48 ? 'rare' : 'common';
+      state.drops.push({x:enemy.x,z:enemy.z,rarity,gun:drops[(state.kills/4-1)%drops.length]});
     }
     return false;
   });
@@ -314,7 +331,7 @@ function draw() {
     ...state.enemies.map(enemy => ({z:enemy.z,paint:() => drawMonster(enemy)})),
     ...state.drops.map(drop => ({z:drop.z,paint:() => {
       disk(drop.x,drop.z,.85,'#ffeeb54f');
-      box(drop.x,.25+Math.sin(state.clock*4)*.1,drop.z,.78,.44,.74,guns[drop.gun].color,'#7f633e','#fff4c4');
+      box(drop.x,.25+Math.sin(state.clock*4)*.1,drop.z,.78,.44,.74,rarities[drop.rarity].color,'#536074','#fff4c4');
     }}))
   ];
   const scenery = [
@@ -330,14 +347,55 @@ function draw() {
   for (const bolt of state.bolts) line(project(bolt.from.x,.85,bolt.from.z),project(bolt.to.x,.75,bolt.to.z),bolt.color,3);
   $('hp').value = Math.max(0,state.player.hp);
   $('beacon').value = Math.max(0,state.light);
-  $('stage').textContent = arena.name+' · Арена '+(state.level+1)+' / 3 · Волна '+(state.wave||1)+' / 2';
+  $('stage').textContent = arena.name+' · Арена '+(state.level+1)+' / 3 · Волна '+(state.wave||1)+' / '+arena.waves.length;
   $('gun').textContent = state.gun;
   const nearby = mode==='play' && state.drops.find(drop => distance(drop,state.player)<2);
-  const hint = nearby ? 'E · '+nearby.gun+' — '+guns[nearby.gun].note : '';
+  const hint = nearby ? 'E · '+nearby.gun+' · '+rarities[nearby.rarity].label+' — '+guns[nearby.gun].note : '';
   if ($('hint').textContent!==hint) $('hint').textContent=hint;
 }
 
 let audio, musicTimer, noteIndex=0, soundPreferenceSet=false;
+const custom = new Audio();
+custom.loop = true;
+custom.volume = .35;
+let customUrl;
+
+function playCustom() {
+  custom.play().catch(() => {
+    custom.pause();
+    clearInterval(musicTimer);
+    musicTimer = undefined;
+    updateMusicButton();
+    $('musicStatus').textContent = 'Не удалось запустить файл. Проверь формат или нажми «Музыка вкл.».';
+  });
+}
+
+function updateMusicButton() {
+  $('sound').textContent = musicTimer ? 'Выключить музыку' : 'Включить музыку';
+  $('sound').setAttribute('aria-pressed',String(Boolean(musicTimer)));
+}
+
+$('track').onchange = event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (customUrl) URL.revokeObjectURL(customUrl);
+  customUrl = URL.createObjectURL(file);
+  custom.src = customUrl;
+  $('musicStatus').textContent = file.name;
+  if (musicTimer) playCustom();
+  else enableMusic();
+  soundPreferenceSet = true;
+};
+
+$('defaultTrack').onclick = () => {
+  custom.pause();
+  custom.removeAttribute('src');
+  custom.load();
+  if (customUrl) URL.revokeObjectURL(customUrl);
+  customUrl = undefined;
+  $('track').value = '';
+  $('musicStatus').textContent = 'Встроенная музыка';
+};
 const melody = [110,0,164.81,130.81,110,0,196,146.83,98,0,146.83,123.47,98,0,164.81,130.81];
 
 function tone(frequency,seconds,volume,type='sine') {
@@ -359,15 +417,15 @@ function enableMusic() {
   audio ??= new AudioContext();
   audio.resume().catch(()=>{});
   musicTimer=setInterval(()=>{
-    if (mode==='pause' || document.hidden) return;
+    if (customUrl || mode==='pause' || document.hidden) return;
     const note=melody[noteIndex++%melody.length];
     if (note) {
       tone(note,.92,.026,'triangle');
       if (noteIndex%4===1) tone(note/2,1.7,.035);
     }
   },440);
-  $('sound').textContent='Музыка вкл.';
-  $('sound').setAttribute('aria-pressed','true');
+  updateMusicButton();
+  if (customUrl) playCustom();
 }
 
 $('sound').onclick=()=>{
@@ -375,8 +433,8 @@ $('sound').onclick=()=>{
   if (!musicTimer) { enableMusic(); return; }
   clearInterval(musicTimer);
   musicTimer=undefined;
-  $('sound').textContent='Музыка выкл.';
-  $('sound').setAttribute('aria-pressed','false');
+  custom.pause();
+  updateMusicButton();
 };
 
 const controls=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight','Space']);
@@ -412,5 +470,3 @@ function frame(time) {
 
 home();
 requestAnimationFrame(frame);
-
-

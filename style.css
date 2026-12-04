@@ -26,3 +26,10 @@ footer,#hint { color:#abc7bf; margin-top:9px; font-size:.88rem }
 .touch { display:none }
 @media(pointer:coarse) { .touch { display:flex; margin-top:9px } footer { display:none } }
 @media(max-width:530px) { main { padding:7px } section { min-height:245px; display:grid; align-items:center } }
+.music { margin-top: 8px; color: #abc7bf }
+.music summary { width: fit-content; cursor: pointer }
+.music > div { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 8px 0 }
+.music input { max-width: 100% }
+button[data-rarity="common"] { border-color: #b6c8c0 }
+button[data-rarity="rare"] { border-color: #79c6ff; color: #a9deff }
+button[data-rarity="epic"] { border-color: #dc9bff; color: #efcaff }
