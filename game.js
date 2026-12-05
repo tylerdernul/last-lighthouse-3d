@@ -6,9 +6,9 @@ const ctx = canvas.getContext('2d');
 const keys = new Set();
 const origin = {x: 0, z: 0};
 const arenas = [
-  {name:'Туманный причал', sky:'#142735', floor:'#304e50', grid:'#466767', waves:[8,10,12,15]},
-  {name:'Топь', sky:'#1b2b29', floor:'#364e35', grid:'#526943', waves:[13,15,17,20]},
-  {name:'Ледяная крепость', sky:'#252741', floor:'#414762', grid:'#5a6485', waves:[17,19,22,24]}
+  {name:'Туманный причал', sky:'#142735', floor:'#304e50', grid:'#466767', waves:[8,11,14,18]},
+  {name:'Топь', sky:'#1b2b29', floor:'#364e35', grid:'#526943', waves:[15,19,23,27]},
+  {name:'Ледяная крепость', sky:'#252741', floor:'#414762', grid:'#5a6485', waves:[20,24,28,30]}
 ];
 const guns = {
   'Револьвер': {damage:32, delay:.52, range:13, count:1, color:'#ffe0a1', note:'точный одиночный выстрел'},
@@ -21,7 +21,7 @@ const monsters = {
   zombie: {hp:43,speed:2.2,r:.56,damage:6,color:'#8dab53'},
   slime: {hp:27,speed:3.3,r:.6,damage:4,color:'#54d99a'},
   gnome: {hp:64,speed:2.8,r:.62,damage:9,color:'#ed9164'},
-  boss: {hp:720,speed:2.5,r:1.55,damage:14,color:'#c65285'}
+  boss: {hp:1040,speed:2.8,r:1.55,damage:14,color:'#c65285'}
 };
 const rarities = {
   common: {label:'Обычное', color:'#b6c8c0', power:1},
@@ -34,12 +34,12 @@ const upgradeOptions = {
     ['Полевой набор','Восстанавливает герою до 38 здоровья', () => state.player.hp = Math.min(100,state.player.hp+38)]
   ],
   rare: [
-    ['Быстрые руки','Интервал между выстрелами −11%', () => state.reload *= .89],
+    ['Быстрые руки','Интервал между выстрелами −11%, минимум 55% базового', () => state.reload = Math.max(.55,state.reload*.89)],
     ['Лёгкие ботинки','Скорость движения +10%', () => state.speed *= 1.1]
   ],
   epic: [
-    ['Крупный калибр','Урон всего оружия +16%', () => state.power *= 1.16],
-    ['Дальний дозор','Радиус атаки +2, урон +8%', () => { state.range += 2; state.power *= 1.08; }]
+    ['Крупный калибр','Урон всего оружия +16%', () => state.power += .16],
+    ['Дальний дозор','Радиус атаки +2, урон +8%', () => { state.range += 2; state.power += .08; }]
   ]
 };
 let state, mode, previous = 0;
@@ -107,10 +107,10 @@ function pause() {
   else if (mode === 'pause') screen('play');
 }
 
-function spawn(kind) {
-  const angle = Math.random()*Math.PI*2;
+function spawn(kind,angle = Math.random()*Math.PI*2) {
   const type = monsters[kind];
-  state.enemies.push({kind,...type,max:type.hp,x:17*Math.cos(angle),z:17*Math.sin(angle),attack:0,special:3});
+  const hp = Math.round(type.hp*(kind === 'boss' ? 1 : 1 + .20*state.level + .06*(state.wave-1)));
+  state.enemies.push({kind,...type,hp,max:hp,x:17*Math.cos(angle),z:17*Math.sin(angle),attack:0,special:3});
 }
 
 function approach(unit,target,amount) {
@@ -148,6 +148,7 @@ function updateEnemy(enemy,dt) {
   const player = state.player;
   enemy.attack -= dt;
   if (enemy.kind === 'boss') {
+    const enraged = enemy.hp <= enemy.max / 2;
     enemy.special -= dt;
     if (enemy.zone) {
       if (enemy.special > 0) return;
@@ -155,16 +156,16 @@ function updateEnemy(enemy,dt) {
       if (distance(origin,enemy.zone)<3) state.light -= 13;
       if (enemy.lunge) approach(enemy,enemy.zone,9);
       enemy.zone = undefined;
-      enemy.special = 3.3;
+      enemy.special = enraged ? 2 : 3.4;
     } else if (enemy.special<=0) {
       enemy.lunge = !enemy.lunge;
       const target = enemy.lunge ? player : origin;
       enemy.zone = {x:target.x,z:target.z};
-      enemy.special = 1.25;
+      enemy.special = enraged ? 1 : 1.3;
       return;
     }
   }
-  const pursues = distance(enemy,player)<(enemy.kind==='gnome'?8:5.5);
+  const pursues = enemy.kind === 'gnome' || distance(enemy,player)<(enemy.kind === 'boss' ? 7 : 4.5);
   const target = pursues ? player : origin;
   if (distance(enemy,target)>enemy.r+(pursues?.65:1.05)) {
     approach(enemy,target,enemy.speed*dt);
@@ -184,10 +185,11 @@ function completeWave() {
   const advance = state.wave === arenas[state.level].waves.length;
   const offset = state.level + state.wave - 1;
   const choices = Object.entries(upgradeOptions).map(([rarity, options]) => [rarity, ...options[offset % options.length]]);
-  state.player.hp = Math.min(100,state.player.hp+25);
+  const recovery = [22,15,10][state.level];
+  state.player.hp = Math.min(100,state.player.hp+recovery);
   screen('upgrade',advance?'Арена защищена':'Волна отбита',
     (advance ? 'Дальше — '+arenas[state.level+1].name+'. Маяк на новой арене будет цел. ' : '')+
-    'Восстановлено до 25 здоровья. Выбери улучшение.',choices.map(([rarity,label,note,apply]) => [rarities[rarity].label+' · '+label+' — '+note,() => {
+    'Восстановлено до '+recovery+' здоровья. Выбери улучшение.',choices.map(([rarity,label,note,apply]) => [rarities[rarity].label+' · '+label+' — '+note,() => {
       apply();
       if (advance) {
         state.level++;
@@ -218,10 +220,15 @@ function update(dt) {
   p.z = Math.min(17,Math.max(-17,p.z+dz*step));
   state.spawnIn -= dt;
   if (state.left && state.spawnIn<=0) {
-    state.left--;
     const table = [['zombie','zombie','slime'],['slime','zombie','gnome'],['gnome','slime','zombie']];
-    spawn(table[state.level][state.left%3]);
-    state.spawnIn = 1.22-state.level*.13;
+    const group = state.level > 0 && state.wave >= 2 && state.left % 4 === 0;
+    const count = group ? Math.min(state.left, state.level + 1) : 1;
+    const angle = Math.random()*Math.PI*2;
+    for (let i=0;i<count;i++) {
+      state.left--;
+      spawn(table[state.level][state.left%3],angle+i*2*Math.PI/count);
+    }
+    state.spawnIn = 1.25-state.level*.13-(state.wave-1)*.08;
   }
   state.cooldown -= dt;
   if (state.cooldown<=0) shoot();
@@ -301,7 +308,7 @@ function drawMonster(e) {
   if (kind==='boss' || e.hp<e.max) {
     const [sx,sy]=project(x,headY+w+.2,z);
     line([sx-16,sy],[sx+16,sy],'#2b1d30',4);
-    line([sx-16,sy],[sx-16+32*e.hp/e.max,sy],'#ff8b9b',4);
+    line([sx-16,sy],[sx-16+32*e.hp/e.max,sy],kind==='boss'&&e.hp<=e.max/2?'#ffb25f':'#ff8b9b',4);
   }
 }
 
