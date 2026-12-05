@@ -5,6 +5,10 @@ const canvas = $('world');
 const ctx = canvas.getContext('2d');
 const keys = new Set();
 const origin = {x: 0, z: 0};
+const beamRecharge = 18;
+const beamDuration = 3;
+let challengeUnlocked = false;
+try { challengeUnlocked = localStorage.getItem('lighthouse-fragile') === '1'; } catch {}
 const arenas = [
   {name:'Туманный причал', sky:'#142735', floor:'#304e50', grid:'#466767', waves:[8,11,14,18]},
   {name:'Топь', sky:'#1b2b29', floor:'#364e35', grid:'#526943', waves:[15,19,23,27]},
@@ -30,7 +34,7 @@ const rarities = {
 };
 const upgradeOptions = {
   common: [
-    ['Запас деталей','Восстанавливает маяку до 32 здоровья', () => state.light = Math.min(100,state.light+32)],
+    ['Запас деталей','Восстанавливает маяку до 32 здоровья', () => state.light = Math.min(state.maxLight,state.light+32)],
     ['Полевой набор','Восстанавливает герою до 38 здоровья', () => state.player.hp = Math.min(100,state.player.hp+38)]
   ],
   rare: [
@@ -66,15 +70,17 @@ function screen(next,title='',detail='',buttons=[]) {
   }
 }
 
-function reset(level = 0) {
-  state = {level, wave:0, player:{x:0,z:4,hp:100}, light:100, enemies:[], drops:[], bolts:[],
-    left:0, spawnIn:0, cooldown:0, dash:0, immune:0, gun:'Револьвер', rarity:'common', range:0, power:1, reload:1, speed:6.4, kills:0, clock:0};
+function reset(level = 0, challenge = false) {
+  state = {level, wave:0, player:{x:0,z:4,hp:100}, light:challenge?50:100, maxLight:challenge?50:100, challenge, enemies:[], drops:[], bolts:[],
+    left:0, spawnIn:0, cooldown:0, dash:0, immune:0, gun:'Револьвер', rarity:'common', range:0, power:1, reload:1, speed:6.4, kills:0, clock:0, direction:{x:0,z:1}, beam:null, beamCooldown:0};
 }
 
 function home() {
   reset();
+  $('arenaRule').textContent='';
   screen('home','Последний маяк','Защити три маяка от ночной орды и победи Хозяина тумана.',
-    [['Начать кампанию', () => start(0)],['Выбор арены', select],['Как играть', help]]);
+    [['Начать кампанию', () => start(0)],['Выбор арены', select],['Как играть', help],
+     ...(challengeUnlocked ? [['Хрупкий маяк', () => start(2,true)]] : [])]);
 }
 
 function select() {
@@ -83,12 +89,12 @@ function select() {
 }
 
 function help() {
-  screen('help','Как играть','Двигайся на WASD или стрелках. Пробел — рывок. Стрельба автоматическая, когда враг в радиусе. Подойди к ящику и нажми E, чтобы сменить оружие. Между волнами выбирай улучшение. Уходи из красных зон босса.',
+  screen('help','Как играть','Двигайся на WASD или стрелках. Пробел — рывок. Стрельба автоматическая, когда враг в радиусе. Подойди к ящику и нажми E, чтобы сменить оружие. Между волнами выбирай улучшение. Уходи из красных зон босса. Q включает луч в последнем направлении движения. Луч перезаряжается 18 секунд.',
     [['В меню',home],['Начать кампанию',() => start(0)]]);
 }
 
-function start(level) {
-  reset(level);
+function start(level,challenge=false) {
+  reset(level,challenge);
   if (!soundPreferenceSet) enableMusic();
   nextWave();
 }
@@ -97,8 +103,14 @@ function nextWave() {
   state.wave++;
   state.left = arenas[state.level].waves[state.wave-1];
   state.spawnIn = .65;
+  state.beam = null;
   if (state.level === arenas.length - 1 && state.wave === arenas[state.level].waves.length) spawn('boss');
   tone(587,.36,.065);
+  $('arenaRule').textContent = [
+    'Причал: луч отбрасывает врагов.',
+    'Топь: луч лечит героя, пока он стоит в освещённой зоне.',
+    'Крепость: в луче броня босса пропускает больше урона.'
+  ][state.level];
   screen('play');
 }
 
@@ -131,14 +143,67 @@ function pickup() {
   tone(784,.18,.065);
 }
 
+function activateBeam() {
+  if (mode!=='play' || state.beamCooldown>0) return;
+  state.beam={...state.direction,left:beamDuration,hit:new Set()};
+  state.beamCooldown=beamRecharge;
+  tone(330,.55,.08);
+}
+
+function beamContains(unit) {
+  const beam=state.beam;
+  if (!beam) return false;
+  const forward=unit.x*beam.x+unit.z*beam.z;
+  const sideways=Math.abs(unit.x*beam.z-unit.z*beam.x);
+  return forward>=0 && forward<19 && sideways<1.1+forward*.19;
+}
+
+function updateBeam(dt) {
+  state.beamCooldown=Math.max(0,state.beamCooldown-dt);
+  const beam=state.beam;
+  if (!beam) return;
+  beam.left-=dt;
+  if (beam.left<=0) {
+    state.beam=null;
+    return;
+  }
+  for (const enemy of state.enemies) {
+    if (!beamContains(enemy)) continue;
+    enemy.hp-=12*dt;
+    if (state.level===0 && enemy.kind!=='boss' && !beam.hit.has(enemy)) {
+      approach(enemy,{x:enemy.x+beam.x*4,z:enemy.z+beam.z*4},2.1);
+      beam.hit.add(enemy);
+    }
+  }
+  if (state.level===1 && beamContains(state.player)) {
+    state.player.hp=Math.min(100,state.player.hp+6*dt);
+  }
+}
+
+function drawBeam() {
+  const beam=state.beam;
+  if (!beam) return;
+  const edge=(length,width)=>[beam.x*length+beam.z*width,.04,beam.z*length-beam.x*width];
+  surface([edge(0,-1.1),edge(19,-4.7),edge(19,4.7),edge(0,1.1)],'#ffda72' +
+    (beam.left<.4?'44':'68'));
+  line(project(0,.05,0),project(beam.x*19,.05,beam.z*19),'#fff3b7a9',2);
+}
+
 function shoot() {
   const gun = guns[state.gun];
   const targets = state.enemies.filter(enemy => distance(enemy,state.player)<gun.range+state.range);
   targets.sort((a,b) => distance(a,state.player)-distance(b,state.player));
   if (!targets.length) return;
   state.cooldown = gun.delay*state.reload;
-  for (const target of targets.slice(0,gun.count)) {
-    target.hp -= gun.damage*state.power*rarities[state.rarity].power;
+  const extraTarget=state.gun==='Грозовая пушка'&&state.beam?1:0;
+  for (const target of targets.slice(0,gun.count+extraTarget)) {
+    const exposed=state.level===2 && target.kind==='boss' && beamContains(target);
+    target.hp -= gun.damage*state.power*rarities[state.rarity].power*(exposed?1.65:1);
+    if (state.gun==='Дробовик' && target.kind!=='boss') {
+      const {x,z}=state.player;
+      approach(target,{x:target.x+(target.x-x),z:target.z+(target.z-z)},1.25);
+    }
+    if (state.gun==='Револьвер') state.beamCooldown=Math.max(0,state.beamCooldown-.3);
     state.bolts.push({from:{...state.player},to:{...target},life:.12,color:gun.color});
   }
   tone(state.gun==='Дробовик'?88:124,.065,.028,'triangle');
@@ -168,7 +233,7 @@ function updateEnemy(enemy,dt) {
   const pursues = enemy.kind === 'gnome' || distance(enemy,player)<(enemy.kind === 'boss' ? 7 : 4.5);
   const target = pursues ? player : origin;
   if (distance(enemy,target)>enemy.r+(pursues?.65:1.05)) {
-    approach(enemy,target,enemy.speed*dt);
+    approach(enemy,target,enemy.speed*dt*(beamContains(enemy)? .48 : 1));
   } else if (enemy.attack<=0) {
     if (!pursues) state.light -= enemy.damage;
     else if (state.immune<=0) player.hp -= enemy.damage;
@@ -178,8 +243,11 @@ function updateEnemy(enemy,dt) {
 
 function completeWave() {
   if (state.level === arenas.length - 1 && state.wave === arenas[state.level].waves.length) {
-    screen('win','Рассвет над побережьем','Хозяин тумана повержен. Врагов побеждено: '+state.kills+'.',
-      [['Новая кампания',() => start(0)],['В меню',home]]);
+    challengeUnlocked = true;
+    try { localStorage.setItem('lighthouse-fragile','1'); } catch {}
+    screen('win',state.challenge?'Хрупкий маяк выстоял':'Рассвет над побережьем',
+      'Хозяин тумана повержен. Врагов побеждено: '+state.kills+'.',
+      [['Хрупкий маяк · 50 здоровья базы',() => start(2,true)],['Новая кампания',() => start(0)],['В меню',home]]);
     return;
   }
   const advance = state.wave === arenas[state.level].waves.length;
@@ -194,7 +262,7 @@ function completeWave() {
       if (advance) {
         state.level++;
         state.wave=0;
-        state.light=100;
+        state.light=state.maxLight;
         Object.assign(state.player,{x:0,z:4});
         state.drops=[];
         state.bolts=[];
@@ -210,6 +278,7 @@ function update(dt) {
   const dz = Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'));
   state.moving = Boolean(dx||dz);
   const norm = Math.hypot(dx,dz)||1;
+  if (state.moving) state.direction={x:dx/norm,z:dz/norm};
   state.dash -= dt;
   state.immune -= dt;
   if (keys.has('Space') && state.dash<=0 && (dx||dz)) {
@@ -231,6 +300,7 @@ function update(dt) {
     }
     state.spawnIn = 1.25-state.level*.13-(state.wave-1)*.08;
   }
+  updateBeam(dt);
   state.cooldown -= dt;
   if (state.cooldown<=0) shoot();
   state.enemies = state.enemies.filter(enemy => {
@@ -247,9 +317,9 @@ function update(dt) {
   for (const bolt of state.bolts) bolt.life -= dt;
   state.bolts = state.bolts.filter(bolt => bolt.life>0);
   if (p.hp<=0 || state.light<=0) {
-    const level = state.level;
+    const {level,challenge} = state;
     screen('loss',p.hp<=0?'Герой пал':'Маяк погас','Арена: '+arenas[level].name+'. Врагов побеждено: '+state.kills+'.',
-      [['Повторить арену',() => start(level)],['В меню',home]]);
+      [['Повторить арену',() => start(level,challenge)],['В меню',home]]);
   } else if (!state.left && !state.enemies.length) completeWave();
 }
 
@@ -444,6 +514,7 @@ function draw() {
     line(project(-22,0,i),project(22,0,i),arena.grid+'55');
   }
   disk(0,0,4,'#ffcb7433');
+  drawBeam();
   for (const e of state.enemies) if (e.zone) disk(e.zone.x,e.zone.z,3,'#ff424e88');
   const actors = [
     {z:0,paint:drawBeacon},
@@ -472,7 +543,13 @@ function draw() {
   for (const actor of actors) actor.paint();
   for (const bolt of state.bolts) line(project(bolt.from.x,.85,bolt.from.z),project(bolt.to.x,.75,bolt.to.z),bolt.color,3);
   $('hp').value = Math.max(0,state.player.hp);
+  $('beacon').max = state.maxLight;
   $('beacon').value = Math.max(0,state.light);
+  const beamButton=$('beam');
+  const seconds=Math.ceil(state.beamCooldown);
+  const beamLabel=seconds?'Луч · '+seconds+' с':'Луч готов · Q';
+  if (beamButton.textContent!==beamLabel) beamButton.textContent=beamLabel;
+  beamButton.disabled=mode!=='play'||seconds>0;
   $('stage').textContent = arena.name+' · Арена '+(state.level+1)+' / 3 · Волна '+(state.wave||1)+' / '+arena.waves.length;
   $('gun').textContent = state.gun;
   const nearby = mode==='play' && state.drops.find(drop => distance(drop,state.player)<2);
@@ -567,6 +644,7 @@ const controls=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','Arrow
 addEventListener('keydown',e=>{
   if (e.code==='Escape'&&!e.repeat) pause();
   if (e.code==='KeyE'&&!e.repeat) pickup();
+  if (e.code==='KeyQ'&&!e.repeat) activateBeam();
   if (mode!=='play'||!controls.has(e.code)||(e.code==='Space'&&e.target.tagName==='BUTTON')) return;
   e.preventDefault();
   keys.add(e.code);
@@ -584,6 +662,7 @@ for (const button of document.querySelectorAll('[data-key]')) {
   }
 }
 $('pickup').onclick=pickup;
+$('beam').onclick=()=>{ $('beam').blur(); activateBeam(); };
 $('pause').onclick=pause;
 
 function frame(time) {

@@ -6,11 +6,11 @@
 <link rel="stylesheet" href="style.css?v=2">
 <main>
 <header><div><h1>Последний маяк <em>3D</em></h1><p id="stage">Оборона побережья</p></div><div><button id="sound" aria-pressed="false">Включить музыку</button> <button id="pause" disabled>Пауза</button></div></header>
-<details class="music"><summary>Свой трек</summary><div><label>Аудиофайл <input id="track" type="file" accept="audio/*,.mp3,.ogg,.wav,.m4a"></label><button id="defaultTrack">Встроенная музыка</button><span id="musicStatus" role="status">Встроенная музыка</span></div></details><div class="hud"><label>Герой <progress id="hp" value="100" max="100"></progress></label><label>Маяк <progress id="beacon" value="100" max="100"></progress></label><strong id="gun">Револьвер</strong></div>
+<details class="music"><summary>Свой трек</summary><div><label>Аудиофайл <input id="track" type="file" accept="audio/*,.mp3,.ogg,.wav,.m4a"></label><button id="defaultTrack">Встроенная музыка</button><span id="musicStatus" role="status">Встроенная музыка</span></div></details><div class="hud"><label>Герой <progress id="hp" value="100" max="100"></progress></label><label>Маяк <progress id="beacon" value="100" max="100"></progress></label><strong id="gun">Револьвер</strong><button id="beam" disabled>Луч готов · Q</button></div><p id="arenaRule"></p>
 <section><canvas id="world" width="1000" height="600" aria-label="Трёхмерная арена"></canvas><div id="overlay"><article><h2 id="title"></h2><p id="detail"></p><div id="actions"></div></article></div></section>
-<footer>WASD / стрелки — движение · Пробел — рывок · E — подобрать оружие · Esc — пауза · Стрельба автоматическая</footer>
+<footer>WASD / стрелки — движение · Пробел — рывок · E — подобрать оружие · Q — луч маяка · Esc — пауза · Стрельба автоматическая</footer>
 <div class="touch"><button data-key="ArrowLeft">←</button><button data-key="ArrowUp">↑</button><button data-key="ArrowDown">↓</button><button data-key="ArrowRight">→</button><button data-key="Space">Рывок</button><button id="pickup">Поднять</button></div>
 <div id="hint" role="status"></div>
 </main>
-<script src="game.js?v=4"></script>
+<script src="game.js?v=5"></script>
 </html>
