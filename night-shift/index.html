@@ -1,0 +1,20 @@
+﻿<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Маяк: Ночная смена</title>
+<link rel="stylesheet" href="style.css">
+<main>
+<header><div><h1>Маяк: Ночная смена</h1><p id="sector"></p></div><button id="restart">Заново</button></header>
+<div id="hud"></div>
+<section>
+<canvas id="arena" width="960" height="576" aria-label="Арена ночной смены"></canvas>
+<div id="overlay"><article><h2 id="title"></h2><p id="body"></p><button id="action"></button></article></div>
+</section>
+<p id="hint"></p>
+<footer>WASD — движение · Мышь — прицел · ЛКМ — выстрел · Пробел — удар · E — взаимодействие · R — заново · Esc — пауза</footer>
+<div class="touch"><button data-key="ArrowLeft">←</button><button data-key="ArrowUp">↑</button><button data-key="ArrowDown">↓</button><button data-key="ArrowRight">→</button><button id="interact">Действие</button><button id="strike">Удар</button></div>
+<p><a href="../">Последний маяк 3D</a></p>
+</main>
+<script src="game.js"></script>
+</html>
