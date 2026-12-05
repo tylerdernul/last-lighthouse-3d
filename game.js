@@ -208,6 +208,7 @@ function update(dt) {
   state.clock += dt;
   const dx = Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
   const dz = Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'));
+  state.moving = Boolean(dx||dz);
   const norm = Math.hypot(dx,dz)||1;
   state.dash -= dt;
   state.immune -= dt;
@@ -296,20 +297,135 @@ function line(a,b,color,width=1) {
   ctx.stroke();
 }
 
+// Add the triangular faces of a low-poly solid to the model's depth queue.
+function solid(mesh,x,y,z,width,height,depth,rings,palette,sides=6,twist=0) {
+  const vertices = rings.map(([vertical,radius,offset=0]) => Array.from({length:sides},(_,i) => {
+    const angle=(i+.5)*Math.PI*2/sides+twist;
+    return [x+Math.sin(angle)*width*radius/2,y+vertical*height,z+Math.cos(angle)*depth*radius/2+offset];
+  }));
+  function face(points, shade) {
+    const projected=points.map(point=>project(...point));
+    const [[ax,ay],[bx,by],[cx,cy]]=projected;
+    if ((bx-ax)*(cy-ay)-(by-ay)*(cx-ax)>=0) return;
+    const depth=points.reduce((sum,[,y,z])=>sum+.72*y+.69*z,0)/points.length;
+    mesh.push({points:projected,depth,color:palette[shade%palette.length]});
+  }
+  for (let level=1;level<vertices.length;level++) {
+    for (let i=0;i<sides;i++) {
+      const j=(i+1)%sides;
+      const a=vertices[level-1][i], b=vertices[level-1][j];
+      const c=vertices[level][i], d=vertices[level][j];
+      face([a,b,c],i+level);
+      face([b,d,c],i+level+1);
+    }
+  }
+}
+
+function paintModel(mesh) {
+  mesh.sort((a,b)=>a.depth-b.depth);
+  for (const {points,color} of mesh) polygon(points,color);
+}
+
+const rounded=[[0,0],[.2,.72],[.48,1],[.78,.78],[1,0]];
+const tapered=[[0,0],[.12,.8],[.72,1],[.92,.74],[1,0]];
+const pointed=[[0,0],[.05,1],[.38,.73],[1,0,.13]];
+const teal=['#153f4d','#236775','#328e93','#57beb2','#8ce2d2'];
+const leather=['#211f36','#312b45','#474261','#605978'];
+const gold=['#815139','#b37a45','#e1b572','#ffe4a3'];
+const ice=['#354366','#52698e','#718bae','#b5d7ee'];
+
+function eyes(x,y,z,spacing,color) {
+  for (const side of [-1,1]) {
+    const [sx,sy]=project(x+spacing*side,y,z);
+    polygon([[sx-2,sy],[sx,sy-1.6],[sx+2,sy],[sx,sy+1.6]],color);
+  }
+}
+
+function drawPlayer() {
+  const {x,z}=state.player;
+  const stride=state.moving ? Math.sin(state.clock*14)*.23 : 0;
+  const bob=Math.abs(stride)*.35;
+  const mesh=[];
+  disk(x,z,.65,'#08151b75');
+  for (const side of [-1,1]) {
+    solid(mesh,x+side*.24,0,z+side*stride,.42,.91,.46,tapered,leather);
+  }
+  solid(mesh,x,.38+bob,z-.25,1.32,1.42,.65,[[0,0],[.12,1],[.8,.72],[1,0]],teal);
+  solid(mesh,x,.64+bob,z,.89,1.08,.64,tapered,state.immune>0?gold:teal);
+  solid(mesh,x,.91+bob,z+.12,.83,.26,.61,tapered,gold);
+  solid(mesh,x,1.5+bob,z,.70,.72,.68,rounded,leather);
+  solid(mesh,x,1.6+bob,z+.21,.46,.43,.31,rounded,gold);
+  solid(mesh,x-.48,1.03+bob,z,.36,.65,.38,tapered,teal);
+  solid(mesh,x+.48,1.02+bob,z+.12,.36,.61,.38,tapered,teal);
+  const weapon=guns[state.gun];
+  solid(mesh,x+.58,1.16+bob,z+.48,.24,.31,.98,rounded,[...leather,weapon.color]);
+  paintModel(mesh);
+  eyes(x,1.84+bob,z+.38,.10,'#f9ffff');
+}
+
 function drawMonster(e) {
-  const {x,z,r,kind,color} = e;
-  const slime = kind==='slime';
-  const w = r*1.6;
-  const body = slime ? .43+Math.sin(state.clock*9+x)*.1 : r*1.65;
-  box(x,0,z,w,body,w,color,'#233c3c',color);
-  const headY = slime ? body*.78 : body;
-  box(x,headY,z,w*.65,w*.65,w*.64,color,'#263838',kind==='gnome'?'#ff6462':color);
-  box(x,headY+w*.32,z+w*.33,w*.35,w*.1,.04,'#fff0bb','#fff0bb','#fff0bb');
+  const {x,z,r,kind}=e;
+  const mesh=[];
+  const step=Math.sin(state.clock*10+x+z)*.20;
+  const slime=['#18695f','#228e6c','#45bd80','#7deb9d','#c3f9aa'];
+  const moss=['#293e33','#3e593c','#587547','#87a45f','#b6c977'];
+  const rust=['#522e3a','#873c45','#bc5354','#ef785f','#ffa678'];
+  const boss=['#372340','#512c53','#79355f','#aa496e','#e5768a'];
+  let top, eyeHeight, eyeDepth;
+  disk(x,z,r*1.1,'#08151b75');
+  if (kind==='slime') {
+    const squash=1+Math.sin(state.clock*8+x)*.24;
+    top=1.1*squash;
+    solid(mesh,x,0,z,1.65/squash,top,1.25,rounded,slime,7);
+    eyeHeight=.48*squash;
+    eyeDepth=.56;
+  } else if (kind==='gnome') {
+    top=2.15;
+    for (const side of [-1,1]) solid(mesh,x+side*.23,0,z+side*step,.45,.53,.52,tapered,leather);
+    solid(mesh,x,.36,z,1.11,.84,.83,tapered,rust);
+    solid(mesh,x,.85,z+.19,.76,.76,.65,rounded,gold);
+    solid(mesh,x,1.28,z,.99,.87,.92,pointed,rust,7);
+    eyeHeight=1.27;
+    eyeDepth=.48;
+  } else if (kind==='boss') {
+    top=4.8;
+    const palette=e.hp<=e.max/2?rust:boss;
+    for (const side of [-1,1]) {
+      solid(mesh,x+side*.78,0,z+side*step*1.5,1.01,2,.98,tapered,leather);
+      solid(mesh,x+side*1.19,1.34,z+.23,.96,2.01,.92,tapered,palette);
+      solid(mesh,x+side*.63,3.54,z-.12,.53,1.26,.56,pointed,gold);
+    }
+    solid(mesh,x,.92,z,2.3,2.3,1.67,tapered,palette,7);
+    solid(mesh,x,2.77,z+.16,1.45,1.31,1.28,rounded,palette);
+    eyeHeight=3.45;
+    eyeDepth=.77;
+  } else {
+    top=2.25;
+    for (const side of [-1,1]) {
+      solid(mesh,x+side*.22,0,z+side*step,.39,.91,.43,tapered,leather);
+      solid(mesh,x+side*.50,1.02,z+.43+side*step,.32,.50,.96,tapered,moss);
+    }
+    solid(mesh,x,.72,z,.97,.99,.70,tapered,moss);
+    solid(mesh,x+.07,1.51,z+.22,.75,.74,.66,rounded,moss);
+    eyeHeight=1.92;
+    eyeDepth=.53;
+  }
+  paintModel(mesh);
+  eyes(x,eyeHeight,z+eyeDepth,kind==='boss'?.26:.14,kind==='slime'?'#d8ffbe':'#fff0ab');
   if (kind==='boss' || e.hp<e.max) {
-    const [sx,sy]=project(x,headY+w+.2,z);
+    const [sx,sy]=project(x,top+.18,z);
     line([sx-16,sy],[sx+16,sy],'#2b1d30',4);
     line([sx-16,sy],[sx-16+32*e.hp/e.max,sy],kind==='boss'&&e.hp<=e.max/2?'#ffb25f':'#ff8b9b',4);
   }
+}
+
+function drawBeacon() {
+  const mesh=[];
+  solid(mesh,0,0,0,2.65,.43,2.65,tapered,leather,8);
+  solid(mesh,0,.24,0,1.92,2.88,1.92,[[0,0],[.04,1],[.88,.69],[1,0]],gold,8);
+  solid(mesh,0,2.81,0,1.75,.83,1.75,rounded,['#98684b','#df9e4e','#ffca68','#fff2bc'],8);
+  solid(mesh,0,3.51,0,2.04,.91,2.04,pointed,teal,8);
+  paintModel(mesh);
 }
 
 function draw() {
@@ -317,24 +433,21 @@ function draw() {
   ctx.fillStyle = arena.sky;
   ctx.fillRect(0,0,1000,600);
   surface([[-24,0,-20],[24,0,-20],[24,0,19],[-24,0,19]],arena.floor);
+  for (let row=-18;row<18;row+=3) {
+    for (let col=-21;col<21;col+=3) {
+      const shade=Math.abs(row*29+col*13)%5;
+      if (shade<3) surface([[col,.01,row],[col+3,.01,row],[col+3,.01,row+3]], shade===0?'#171a291e':'#c3d8d310');
+    }
+  }
   for (let i=-18;i<=18;i+=3) {
-    line(project(i,0,-18),project(i,0,18),arena.grid);
-    line(project(-22,0,i),project(22,0,i),arena.grid);
+    line(project(i,0,-18),project(i,0,18),arena.grid+'55');
+    line(project(-22,0,i),project(22,0,i),arena.grid+'55');
   }
   disk(0,0,4,'#ffcb7433');
   for (const e of state.enemies) if (e.zone) disk(e.zone.x,e.zone.z,3,'#ff424e88');
   const actors = [
-    {z:0,paint:() => {
-      box(0,0,0,2,2.7,2,'#94754f','#463d35','#c69b68');
-      box(0,2.7,0,2.3,.55,2.3,'#ffdd8d','#bb7449','#fff0ac');
-      box(0,3.25,0,2.6,.35,2.6,'#513d3c','#322733','#7c614e');
-    }},
-    {z:state.player.z,paint:() => {
-      const {x,z}=state.player;
-      box(x,0,z,.85,1.05,.7,state.immune>0?'#ffe5a0':'#59d9c0','#287c78','#8be7d4');
-      box(x,1.05,z,.66,.68,.62,'#d7faed','#75aa9f','#ebfff9');
-      box(x+.56,.6,z+.23,.32,.28,.8,guns[state.gun].color,'#27424c','#f2daba');
-    }},
+    {z:0,paint:drawBeacon},
+    {z:state.player.z,paint:drawPlayer},
     ...state.enemies.map(enemy => ({z:enemy.z,paint:() => drawMonster(enemy)})),
     ...state.drops.map(drop => ({z:drop.z,paint:() => {
       disk(drop.x,drop.z,.85,'#ffeeb54f');
@@ -347,7 +460,13 @@ function draw() {
     {size:1.7,height:2.4,face:'#8396b8',side:'#414d6a',top:'#b2c8e8'}
   ][state.level];
   for (const [x,z] of [[-19,-12],[19,-11],[-20,1],[20,3],[-19,12],[19,12]]) {
-    actors.push({z,paint:()=>box(x,0,z,scenery.size,scenery.height,scenery.size,scenery.face,scenery.side,scenery.top)});
+    actors.push({z,paint:()=>{
+      const mesh=[];
+      const palette=state.level===2?ice:[scenery.side,scenery.face,scenery.top];
+      solid(mesh,x,0,z,scenery.size*1.45,scenery.height,scenery.size,
+        state.level===0?tapered:pointed,palette,5,x*.4);
+      paintModel(mesh);
+    }});
   }
   actors.sort((a,b)=>a.z-b.z);
   for (const actor of actors) actor.paint();
